@@ -54,7 +54,21 @@ main {
 }
 
 .history { display: flex; gap: 8px; padding: 0 16px; min-width: 0; }
-.history button { min-height: 36px; padding: 0 14px; flex: none; }
+.history { align-items: center; }
+.history button { min-height: 34px; padding: 0 14px; flex: none; }
+/* Squared off, outlined and larger, so they don't read as two more chords. */
+#key, #library {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 13px 0 10px;
+  border: 1.5px solid rgb(255 255 255 / 75%);
+  border-radius: 13px;
+  background: rgb(8 9 13 / 55%);
+}
+#key svg, #library svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#key.on { background: var(--text); color: var(--ink); }
 #past { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 #past::-webkit-scrollbar { display: none; }
 #past button { background: color-mix(in srgb, #08090d 58%, var(--chord)); }
@@ -105,7 +119,7 @@ main {
 #listen, #run { grid-column: 2; }
 #connect, #more { grid-column: 3; justify-self: start; }
 .controls button { grid-row: 3; padding: 0 14px; font-size: 14px; }
-#keep:disabled { opacity: .4; }
+#keep:disabled, dialog button:disabled { opacity: .4; }
 #seeking { display: flex; align-items: center; gap: 12px; width: min(560px, 100%); justify-self: center; font-size: 13px; }
 #seek { flex: 1; min-width: 0; height: 32px; margin: 0; accent-color: var(--accent); }
 #listen, #run {
@@ -197,6 +211,7 @@ dialog footer button:first-child:not(:last-child) { margin-right: auto; }
 @media (orientation: landscape) and (max-height: 599px) {
   main { grid-template: auto minmax(0, 1fr) clamp(110px, 38dvh, 170px) / 5fr 4fr 5fr; }
   .history { grid-column: 1 / 3; }
+  #key, #library { min-height: 40px; }
   .name { grid-area: 2 / 1; align-self: center; }
   .staff { grid-area: 2 / 2; }
   .staff canvas { left: 56px; width: calc(100% - 112px); }

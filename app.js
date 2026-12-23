@@ -22,7 +22,7 @@ let frozen = false;      // the chord on screen stays while playing on
 let touched = false;     // it was put there or changed by touching keys
 let cleared = null;      // what Clear removed, while it can be undone: { notes, frozen }
 let history = [];
-let playingKey = MusicKey.load(recall('key')); // chosen for what is being played
+let playingKey = null; // chosen for what is being played. Each visit starts with none
 let accent = colourFor(0, false);
 let message = null;
 
@@ -160,7 +160,9 @@ function refresh() {
   keyboard.enabled = free || (frozen && !open);
   keyboard.pinned = frozen;
   keyboard.redraw();
-  $('key').textContent = key ? key.name : 'Key';
+  $('key').lastElementChild.textContent = key ? key.name : 'No key';
+  $('key').setAttribute('aria-label', key ? 'Key: ' + key.name : 'Choose a key');
+  $('key').classList.toggle('on', !!key);
   $('library').hidden = !!open;
   $('clear').hidden = !(free && (cleared || (touched && notes.size)));
   $('clear').textContent = cleared ? 'Undo' : 'Clear';
@@ -778,11 +780,12 @@ async function exportTake(take, contents) {
 
 // Choosing a key
 
-const choice = { tonic: 0, mode: 0 };
+const choice = { tonic: null, mode: 0 }; // no tonic means no key
 const choices = (id, count, name) => Array.from({ length: count }, (_, i) => {
   const b = element('button', '');
   b.onclick = () => {
     choice[name] = i;
+    if (name === 'mode') choice.tonic ??= 0;
     showChoice();
   };
   $(id).append(b);
@@ -797,12 +800,14 @@ function showChoice() {
     b.setAttribute('aria-pressed', on);
   };
   tonics.forEach((b, i) => show(b, new MusicKey(i, choice.mode).tonicName, i === choice.tonic)); // C♯ minor, but D♭ major
-  modes.forEach((b, i) => show(b, MODES[i], i === choice.mode));
+  modes.forEach((b, i) => show(b, MODES[i], i === choice.mode && choice.tonic !== null));
+  $('keys').querySelector('[data-does=none]').classList.toggle('on', choice.tonic === null);
+  $('keys').querySelector('[data-does=done]').disabled = choice.tonic === null;
 }
 
 $('key').onclick = () => {
   const key = currentKey();
-  Object.assign(choice, { tonic: key?.tonic ?? 0, mode: key?.mode ?? 0 });
+  Object.assign(choice, { tonic: key?.tonic ?? null, mode: key?.mode ?? 0 });
   showChoice();
   $('keys').showModal();
 };
@@ -817,7 +822,6 @@ for (const dialog of document.querySelectorAll('dialog')) {
         update(open.take);
       } else {
         playingKey = key;
-        keep('key', key ? key.save() : '');
       }
       showChord(false);
       showHistory();
