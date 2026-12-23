@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Piano Lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Play the piano and see the notes and the name of each chord.">
+<meta name="theme-color" content="#08090d">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="Piano Lab">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="preload" href="fonts/sans_bold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+  <div class="history">
+    <button id="key">Key</button>
+    <div id="past"></div>
+  </div>
+  <section class="name">
+    <button id="symbol" aria-live="polite"><span></span></button>
+    <p id="description"></p>
+    <div id="chips"></div>
+  </section>
+  <section class="staff">
+    <canvas id="staff" role="img"></canvas>
+    <button id="clear" hidden>Clear</button>
+    <button id="play" hidden>Play</button>
+  </section>
+  <canvas id="keyboard" role="img"></canvas>
+  <section class="controls">
+    <p id="status" role="status">Starting up…</p>
+    <button id="listen" aria-label="Start listening"><i></i>
+      <svg class="mic" viewBox="0 0 24 24"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15z"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <svg class="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+    </button>
+    <button id="connect">Connect piano</button>
+  </section>
+</main>
+
+<dialog id="keys">
+  <h2>What key is this in?</h2>
+  <div id="tonics"></div>
+  <div id="modes"></div>
+  <footer>
+    <button data-does="none">No key</button>
+    <button data-does="cancel">Cancel</button>
+    <button data-does="done" class="on">Done</button>
+  </footer>
+</dialog>
+
+<dialog id="help">
+  <h2>Connecting a piano</h2>
+  <p>This browser can't talk to a digital piano. The microphone works with any piano.</p>
+  <p><b>On an iPhone or iPad,</b> Safari and Chrome both leave this out. A free browser made for music, such as
+    <a href="https://apps.apple.com/app/midiweb-browser/id6757226617">MIDIWeb Browser</a>, adds it. Open this page in there.</p>
+  <p><b>On a computer or Android phone,</b> open this page in Chrome.</p>
+  <footer><button data-does="cancel" class="on">OK</button></footer>
+</dialog>
+<noscript>Piano Lab needs JavaScript.</noscript>
+</body>
+</html>
