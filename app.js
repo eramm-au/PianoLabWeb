@@ -1,15 +1,15 @@
 // The screen, and what happens when.
 import { nameChord, isChord, MusicKey, MODES } from './theory.js';
 import { drawStaff, Keyboard } from './draw.js';
-import { listen, playNotes } from './audio.js';
+import { listen, playNotes, keepRecording } from './audio.js';
+import { playEvents, playSound } from './player.js';
+import { TakeStore } from './store.js';
+import { LiveKeys, Recorder, newTake, momentsOf, chordsOf, titleOf, midiFile, SUSTAIN, SILENCE_MS, LAND_MS, LIFT_MS,
+  LASTING_MS } from './takes.js';
 import { Piano, canPlugIn, canUseBluetooth } from './midi.js';
 
 const HISTORY = 24;
 const PLAY_MS = 2500, ROLL_MS = 140, VELOCITY = 76, LONG_PRESS_MS = 450;
-/** Fingers land and lift a few hundredths of a second apart, so wait this long before naming. */
-const LAND_MS = 45, LIFT_MS = 220;
-/** Shorter chords than this are passing notes. */
-const LASTING_MS = 300;
 const SLEEP_AFTER_MS = 600_000;
 
 const $ = (id) => document.getElementById(id);
@@ -22,7 +22,7 @@ let frozen = false;      // the chord on screen stays while playing on
 let touched = false;     // it was put there or changed by touching keys
 let cleared = null;      // what Clear removed, while it can be undone: { notes, frozen }
 let history = [];
-let key = MusicKey.load(recall('key'));
+let playingKey = MusicKey.load(recall('key')); // chosen for what is being played
 let accent = colourFor(0, false);
 let message = null;
 
@@ -31,8 +31,17 @@ let starting = false; // waiting for the microphone
 let strike = 0;
 let playing = null;      // the chord the Play button is playing: { notes, stop, timer }
 
-const down = new Set(), ringing = new Set(); // on a connected piano. Ringing includes the sustain pedal
-let pedal = false;
+const live = new LiveKeys(); // on a connected piano
+const recorder = new Recorder();
+const store = new TakeStore();
+let lastTake = null;     // the one most recently finished on a connected piano
+let taped = false;       // the microphone has heard something that could be kept
+
+let open = null;         // the take being looked at: { take, contents, moments, position, replay, next }
+let player = null;       // what is playing it, 'loading', or null
+
+/** The key on screen: a take has its own. */
+const currentKey = () => open ? MusicKey.load(open.take.key) : playingKey;
 
 // Things kept between visits. Some browsers refuse, and that's fine.
 
@@ -70,7 +79,7 @@ function element(tag, text, className) {
 }
 
 function showChord(flash) {
-  const now = sorted(notes), chord = nameChord(now, key);
+  const now = sorted(notes), key = currentKey(), chord = nameChord(now, key);
   if (chord.root >= 0) accent = colourFor(chord.root, chord.minor);
   document.body.style.setProperty('--accent', accent);
   showName(chord.symbol);
@@ -125,10 +134,16 @@ function remember(replaceLast) {
 }
 
 function showHistory() {
-  $('past').replaceChildren(...history.map((then) => {
+  const key = currentKey();
+  const shown = open ? open.take.chords : history.map((then) => ({ notes: then }));
+  $('past').replaceChildren(...shown.map(({ notes: then, time }) => {
     const chord = nameChord(then, key), b = element('button', chord.symbol);
     b.style.setProperty('--chord', colourFor(Math.max(0, chord.root), chord.minor));
     b.onclick = () => {
+      if (open) {
+        jump(time);
+        return;
+      }
       stopPlaying();
       notes = new Set(then);
       touched = false;
@@ -141,22 +156,49 @@ function showHistory() {
 
 /** Matches buttons and words to what's going on. */
 function refresh() {
-  const free = !stopListening && !starting;
-  keyboard.enabled = free || frozen;
+  const key = currentKey(), busy = !!stopListening || starting, free = !busy && !open;
+  keyboard.enabled = free || (frozen && !open);
   keyboard.pinned = frozen;
   keyboard.redraw();
   $('key').textContent = key ? key.name : 'Key';
+  $('library').hidden = !!open;
   $('clear').hidden = !(free && (cleared || (touched && notes.size)));
   $('clear').textContent = cleared ? 'Undo' : 'Clear';
-  $('play').hidden = !(free && notes.size && !ringing.size);
+  $('play').hidden = !(free && notes.size && !live.sounding.length);
   $('play').classList.toggle('on', !!playing);
-  $('listen').classList.toggle('going', !free);
-  $('listen').setAttribute('aria-label', free ? 'Start listening' : 'Stop listening');
+  $('listen').hidden = !!open;
+  $('listen').classList.toggle('going', busy);
+  $('listen').setAttribute('aria-label', busy ? 'Stop listening' : 'Start listening');
   $('connect').hidden = !!piano.name || !free;
+  for (const id of ['seeking', 'back', 'run', 'more']) $(id).hidden = !open;
+  $('run').classList.toggle('going', !!player);
+  $('run').setAttribute('aria-label', player ? 'Pause' : 'Play');
+  refreshKeep();
   $('status').textContent = message ?? hint();
 }
 
+/** True while Keep is about the microphone rather than a connected piano. */
+const byMicrophone = () => !!stopListening || taped || !piano.name;
+
+function refreshKeep() {
+  let can, done = false;
+  if (byMicrophone()) {
+    can = taped;
+  } else if (recorder.isRecording) {
+    can = true;
+    done = recorder.keeping;
+  } else {
+    can = !!lastTake;
+    done = !!lastTake?.kept;
+  }
+  $('keep').hidden = !!open || !(can || stopListening || piano.name);
+  $('keep').disabled = !can;
+  $('keep').textContent = !done ? 'Keep' : recorder.isRecording ? 'Keeping ✓' : 'Kept ✓';
+  $('keep').classList.toggle('on', can && !done);
+}
+
 function hint() {
+  if (open) return titleOf(open.take, currentKey());
   if (frozen) return 'Held. Tap the chord to let go';
   if (starting) return 'Starting the microphone…';
   if (stopListening) return 'Listening. Play something';
@@ -170,7 +212,7 @@ function say(text) {
 }
 
 $('symbol').onclick = () => {
-  if (!notes.size) return;
+  if (!notes.size || open) return;
   frozen = !frozen;
   message = null;
   if (!frozen && latest.size) heard(latest, false);
@@ -248,7 +290,7 @@ function stopPlaying() {
   clearTimeout(playing.timer);
   playing.stop?.();
   playing = null;
-  keyboard.setHeld(ringing);
+  keyboard.setHeld(live.sounding);
   refresh();
 }
 
@@ -262,19 +304,22 @@ $('listen').onclick = async () => {
     return;
   }
   stopPlaying();
+  finishTake();
   frozen = false;
   message = null;
   cleared = null;
   strike = 0;
+  taped = false;
   starting = true;
   refresh();
   try {
     if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) throw new Error('missing');
     stopListening = await listen({
-      level: (level) => $('listen').style.setProperty('--level', 1 + Math.min(0.6, Math.sqrt(level) * 1.6)),
+      level: (level) => $('listen').style.setProperty('--level', 1 + Math.min(0.35, Math.sqrt(level) * 1.2)),
       chord(found, newStrike) {
         const isNew = newStrike !== strike;
         strike = newStrike;
+        taped = true;
         heard(found, isNew);
         if (isNew || history.length) remember(!isNew);
         active();
@@ -311,46 +356,55 @@ const piano = new Piano({
     refresh();
   },
   gone() {
-    down.clear();
-    ringing.clear();
-    pedal = false;
+    finishTake();
+    live.clear();
+    pause();
     stopPlaying();
     keyboard.setHeld([]);
     say('The piano disconnected');
   },
-  press(note) {
+  press(note, velocity, time) {
+    if (player) return; // some pianos repeat back what they are sent
     if (playing) {
-      if (playing.notes.includes(note)) return; // some pianos repeat back what they are sent
+      if (playing.notes.includes(note)) return;
       stopPlaying(); // the player has started playing over it
     }
     if (stopListening) endListening();
-    down.add(note);
-    ringing.add(note);
+    taped = false;
+    recorder.press(note, velocity, time);
+    live.press(note);
     message = null;
     active();
     liveChanged(LAND_MS);
   },
-  release(note) {
-    down.delete(note);
-    if (!pedal) ringing.delete(note);
+  release(note, time) {
+    if (player) return;
+    recorder.release(note, time);
+    live.release(note);
     if (!playing) liveChanged(LIFT_MS);
   },
-  pedal(isDown) {
-    pedal = isDown;
-    if (!isDown) for (const note of [...ringing]) if (!down.has(note)) ringing.delete(note);
+  control(pedal, value, time) {
+    if (player) return;
+    recorder.control(pedal, value, time);
+    if (pedal !== SUSTAIN) return;
+    live.pedal(value >= 64);
     if (!playing) liveChanged(LIFT_MS);
   },
-  allOff() {
-    down.clear();
-    ringing.clear();
+  allOff(time) {
+    if (player) return;
+    for (const note of live.sounding) recorder.release(note, time);
+    live.clear();
     if (!playing) liveChanged(LIFT_MS);
   },
 });
 
-let settling = 0, lasting = 0;
+let settling = 0, lasting = 0, splitting = 0;
 
 function liveChanged(wait) {
-  keyboard.setHeld(ringing);
+  clearTimeout(splitting);
+  if (recorder.isRecording && recorder.noKeysDown) splitting = setTimeout(finishTake, SILENCE_MS);
+  if (open) return;
+  keyboard.setHeld(live.sounding);
   refresh();
   clearTimeout(settling);
   settling = setTimeout(showLive, wait);
@@ -358,10 +412,11 @@ function liveChanged(wait) {
 
 /** Names what is sounding. After the last key is lifted, the chord stays up to be read. */
 function showLive() {
-  if (!ringing.size || (same(ringing, latest) && (frozen || same(ringing, notes)))) return;
-  heard(ringing, false);
+  const now = live.sounding;
+  if (open || !now.length || (same(now, latest) && (frozen || same(now, notes)))) return;
+  heard(now, false);
   clearTimeout(lasting);
-  lasting = setTimeout(() => { if (isChord([...latest])) remember(false); }, LASTING_MS);
+  lasting = setTimeout(() => { if (!open && isChord([...latest])) remember(false); }, LASTING_MS);
 }
 
 $('connect').onclick = () => {
@@ -395,6 +450,332 @@ async function byBluetooth() {
   }
 }
 
+// Remembering takes
+
+function finishTake() {
+  clearTimeout(splitting);
+  const done = recorder.finish();
+  if (!done) {
+    refreshKeep();
+    return;
+  }
+  lastTake = done.take;
+  lastTake.key = playingKey?.save() ?? null;
+  save(done.take, done.events);
+  if (lastTake.kept && !open) message = 'Kept in Takes: ' + titleOf(lastTake, playingKey);
+  refresh();
+}
+
+async function save(take, contents) {
+  if (take.kept) askToPersist();
+  try {
+    await store.add(take, contents);
+  } catch {
+    if (lastTake === take) lastTake = null;
+    say("That take couldn't be saved. The browser may be out of space, or in private mode");
+  }
+  showTakes();
+}
+
+/** Browsers clear out what sites have saved when space is short, unless asked not to. */
+function askToPersist() {
+  navigator.storage?.persist?.().catch(() => {});
+}
+
+/** Saves a change to a take. */
+async function update(take) {
+  try {
+    await store.save(take);
+  } catch {
+    say("That change couldn't be saved");
+  }
+  showTakes();
+  refresh();
+}
+
+$('keep').onclick = async () => {
+  message = null;
+  if (byMicrophone()) {
+    taped = false;
+    refresh();
+    const kept = await keepRecording();
+    if (!kept) return;
+    const { wav, length, startedAt, moments } = kept;
+    const take = newTake({ startedAt, length, kept: true, isSound: true, chords: chordsOf(moments, length) });
+    take.key = playingKey?.save() ?? null;
+    say('Kept in Takes: ' + titleOf(take, playingKey));
+    await save(take, wav);
+  } else if (recorder.isRecording) {
+    recorder.keeping = !recorder.keeping;
+    if (recorder.keeping) message = 'This take will be kept when you stop playing';
+    refresh();
+  } else if (lastTake) {
+    lastTake.kept = !lastTake.kept;
+    if (lastTake.kept) {
+      askToPersist();
+      message = 'Kept in Takes: ' + titleOf(lastTake, MusicKey.load(lastTake.key));
+    }
+    update(lastTake);
+  }
+};
+
+// The list of takes. Opening it, and a take from it, are steps that the phone's own Back button undoes
+
+let filter = null; // until one is picked, kept takes, or recent ones if none are kept yet
+
+const time = (ms) => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+
+function when(take) {
+  const at = new Date(take.startedAt), today = at.toDateString() === new Date().toDateString();
+  return (today ? 'Today' : at.toLocaleDateString([], { month: 'short', day: 'numeric' })) + ' '
+    + at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function showTakes() {
+  const now = filter ?? (!store.takes.length || store.takes.some((t) => t.kept) ? 'kept' : 'recent');
+  for (const b of document.querySelectorAll('[data-filter]')) {
+    b.classList.toggle('on', b.dataset.filter === now);
+    b.setAttribute('aria-pressed', b.dataset.filter === now);
+  }
+  const shown = store.takes.filter((t) => t.kept === (now === 'kept'));
+  $('list').replaceChildren(...shown.map((take) => {
+    const row = document.createElement('article'), b = document.createElement('button');
+    const key = MusicKey.load(take.key), first = take.chords.length ? nameChord(take.chords[0].notes) : null;
+    b.className = 'open';
+    b.style.setProperty('--chord', first ? colourFor(Math.max(0, first.root), first.minor) : 'var(--muted)');
+    b.append(element('b', titleOf(take, key)),
+      element('small', [when(take), time(take.length), key?.name].filter(Boolean).join('  ·  ')));
+    b.onclick = () => openTake(take);
+    row.append(b);
+    if (!take.kept) {
+      const keepIt = element('button', 'Keep', 'on');
+      keepIt.onclick = () => keepTake(take);
+      row.append(keepIt);
+    }
+    return row;
+  }));
+  if (!shown.length) {
+    $('list').append(element('p', now === 'kept' ? 'Play something you like, then tap Keep'
+      : "Whatever you play on a connected piano shows up here for a week, even if you don't keep it"));
+  }
+  $('note').textContent = navigator.standalone === false
+    ? 'Safari can erase takes after a week away. To keep them, add this page to your Home Screen from the Share menu, and use it from there.'
+    : 'Takes stay in this browser, on this device. Export any you would hate to lose.';
+}
+
+function keepTake(take) {
+  take.kept = true;
+  askToPersist();
+  update(take);
+}
+
+for (const b of document.querySelectorAll('[data-filter]')) {
+  b.onclick = () => {
+    filter = b.dataset.filter;
+    showTakes();
+  };
+}
+
+$('library').onclick = () => {
+  endListening();
+  stopPlaying();
+  message = null;
+  refresh();
+  window.history.pushState('takes', '');
+  showTakes();
+  $('takes').hidden = false;
+};
+$('leave').onclick = $('back').onclick = () => window.history.back();
+window.onpopstate = () => {
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  if (open) {
+    closeTake();
+    showTakes();
+    $('takes').hidden = false;
+  } else {
+    $('takes').hidden = true;
+  }
+};
+
+// A take on screen
+
+async function openTake(take) {
+  let contents;
+  try {
+    contents = await store.contents(take);
+  } catch { /* the same as finding nothing */ }
+  if (!contents || open) return;
+  open = { take, contents, moments: take.isSound ? take.chords : momentsOf(contents), position: 0, replay: new LiveKeys(), next: 0 };
+  window.history.pushState('take', '');
+  message = null;
+  frozen = false;
+  $('takes').hidden = true;
+  $('seek').max = take.length;
+  keyboard.setHeld([]);
+  notes = new Set();
+  showChord(false);
+  showHistory();
+  $('past').scrollLeft = 0;
+  showAt(0);
+}
+
+function closeTake() {
+  pause();
+  open = null;
+  notes = new Set();
+  latest = new Set();
+  touched = false;
+  cleared = null;
+  message = null;
+  keyboard.setHeld(live.sounding);
+  showChord(false);
+  showHistory();
+}
+
+/** Shows the open take at a point in time, in milliseconds. */
+function showAt(ms) {
+  if (ms < open.position) {
+    open.replay.clear();
+    open.next = 0;
+  }
+  open.position = ms;
+  $('seek').value = ms;
+  $('clock').textContent = time(ms) + ' / ' + time(open.take.length);
+  if (!open.take.isSound) {
+    const before = open.next;
+    for (; open.next < open.contents.length && open.contents[open.next][0] <= ms; open.next++) {
+      open.replay.apply(open.contents[open.next]);
+    }
+    if (player && open.next !== before) keyboard.setHeld(open.replay.sounding);
+  }
+  const now = open.moments.filter((m) => m.time <= ms).at(-1)?.notes ?? [];
+  if (!same(now, notes)) {
+    notes = new Set(now);
+    showChord(false);
+  }
+}
+
+async function start() {
+  finishTake(); // anything being played now is a separate idea
+  live.clear();
+  message = null;
+  const { take, contents } = open, mine = open;
+  if (open.position >= take.length - 100) showAt(0);
+  player = 'loading';
+  refresh();
+  const ended = () => {
+    if (open !== mine) return;
+    pause();
+    showAt(take.length);
+  };
+  try {
+    const now = await (take.isSound ? playSound(contents, open.position, ended) : playEvents(contents, open.position, piano, ended));
+    if (open !== mine || player !== 'loading') { // paused while it was loading
+      now.stop();
+      return;
+    }
+    player = now;
+    active();
+    tick();
+  } catch {
+    if (open !== mine || player !== 'loading') return;
+    player = null;
+    say("That can't be played. Check your connection and try again");
+  }
+}
+
+function tick() {
+  if (!open || !player?.stop) return;
+  showAt(Math.min(open.take.length, Math.max(open.position, player.position)));
+  requestAnimationFrame(tick);
+}
+
+function pause() {
+  if (!player) return;
+  const was = player;
+  player = null;
+  was.stop?.();
+  keyboard.setHeld([]);
+  refresh();
+}
+
+function jump(ms) {
+  const going = !!player;
+  pause();
+  showAt(ms);
+  if (going) start();
+}
+
+$('run').onclick = () => player ? pause() : start();
+let resume = false;
+$('seek').oninput = () => {
+  resume ||= !!player;
+  pause();
+  showAt(+$('seek').value);
+};
+$('seek').onchange = () => {
+  if (resume) start();
+  resume = false;
+};
+
+$('more').onclick = () => {
+  const { take } = open;
+  $('menu').querySelector('h2').textContent = titleOf(take, currentKey());
+  $('menu').querySelector('[data-does=keep]').hidden = take.kept;
+  $('menu').querySelector('[data-does=export]').textContent = take.isSound ? 'Export sound file' : 'Export MIDI file';
+  $('menu').showModal();
+};
+
+$('name').onkeydown = (e) => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault(); // or it would also press whatever gets the focus next
+  $('naming').querySelector('[data-does=named]').click();
+};
+
+/** What the buttons in the take's menus do. */
+const actions = {
+  keep: () => keepTake(open.take),
+  rename() {
+    $('name').value = open.take.name ?? '';
+    $('naming').showModal();
+  },
+  named() {
+    open.take.name = $('name').value.trim() || null;
+    keepTake(open.take);
+  },
+  delete: () => $('deleting').showModal(),
+  gone() {
+    const { take } = open;
+    if (lastTake === take) lastTake = null;
+    store.delete(take).catch(() => say("That take couldn't be deleted"));
+    window.history.back();
+  },
+  export: () => exportTake(open.take, open.contents),
+};
+
+async function exportTake(take, contents) {
+  const at = new Date(take.startedAt), two = (n) => String(n).padStart(2, '0');
+  const title = titleOf(take, MusicKey.load(take.key)).replaceAll('♭', 'b').replaceAll('♯', '#').replaceAll('–', '-')
+    .replace(/[\\/:*?"<>|…]+/g, ' ').trim();
+  const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}${two(at.getMinutes())}`;
+  const [ending, type] = take.isSound ? ['.wav', 'audio/wav'] : ['.mid', 'audio/midi'];
+  const file = new File([take.isSound ? contents : midiFile(contents)], `${title} ${day}${ending}`, { type });
+  // On iPhones and iPads, the share sheet is the way to save a file or send it on.
+  if ('standalone' in navigator && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+    }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
 // Choosing a key
 
 const choice = { tonic: 0, mode: 0 };
@@ -420,6 +801,7 @@ function showChoice() {
 }
 
 $('key').onclick = () => {
+  const key = currentKey();
   Object.assign(choice, { tonic: key?.tonic ?? 0, mode: key?.mode ?? 0 });
   showChoice();
   $('keys').showModal();
@@ -429,14 +811,21 @@ for (const dialog of document.querySelectorAll('dialog')) {
   dialog.onclick = (e) => {
     const does = e.target.dataset?.does;
     if (does === 'done' || does === 'none') {
-      key = does === 'done' ? new MusicKey(choice.tonic, choice.mode) : null;
-      keep('key', key ? key.save() : '');
+      const key = does === 'done' ? new MusicKey(choice.tonic, choice.mode) : null;
+      if (open) {
+        open.take.key = key?.save() ?? null;
+        update(open.take);
+      } else {
+        playingKey = key;
+        keep('key', key ? key.save() : '');
+      }
       showChord(false);
       showHistory();
     }
     if (does || e.target === dialog) dialog.close();
     if (does === 'bluetooth') byBluetooth();
     if (does === 'cable') byCable();
+    if (open) actions[does]?.();
   };
 }
 
@@ -450,7 +839,7 @@ async function active() {
     lock?.release();
     lock = null;
   }, SLEEP_AFTER_MS);
-  if (lock && !lock.released || !navigator.wakeLock || !(stopListening || piano.name)) return;
+  if (lock && !lock.released || !navigator.wakeLock || !(stopListening || piano.name || player)) return;
   try { lock = await navigator.wakeLock.request('screen'); } catch { /* low battery, for one */ }
 }
 
@@ -458,6 +847,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     // Phones cut the microphone off in the background, so stop cleanly.
     if (stopListening) endListening();
+    finishTake();
+    pause();
     stopPlaying();
     refresh();
   } else if (piano.name) {
@@ -467,6 +858,8 @@ document.addEventListener('visibilitychange', () => {
 
 // Starting up
 
+window.history.replaceState(null, ''); // reloading always comes back to the main screen
+store.open().then(showTakes).catch(() => {}); // with no storage, saving a take says so
 const resized = new ResizeObserver(() => showChord(false));
 resized.observe($('staff'));
 resized.observe($('keyboard'));

@@ -9,13 +9,17 @@ Android app.
 - **Play:** plays the chord. Hold it down to roll the chord.
 - **Key:** choose the key and the staff shows its key signature, and each chord its job.
 - **Holding a chord:** tap its name to keep it on screen while playing on.
+- **Takes:** everything played on a connected piano is remembered. Eight quiet seconds end a take. Tap **Keep** to keep
+  it; otherwise it stays under Recent for a week. By microphone, only kept takes are saved. Takes play back on the piano
+  itself, or through the speaker, and export as MIDI or sound files.
 - **Connecting a digital piano:** by Bluetooth or USB cable, in Chrome on a computer or Android phone. Safari
   can't, and nor can Chrome on an iPhone; there, a MIDI browser from the App Store adds it. A cable is remembered, but
   Bluetooth has to be picked again on each visit.
 
-Takes, voices, reverb and tuning are only in the Android app.
+Voices, reverb, tuning, and folders and stars for takes are only in the Android app.
 
-Sound is worked out on the device. Nothing is recorded or sent anywhere.
+Everything stays on the device. Takes are kept in the browser's own storage, so clearing it deletes them, and they don't
+move between browsers. Safari can erase them after a week without a visit, unless the page is on the Home Screen.
 
 ## Putting it online
 
@@ -32,8 +36,10 @@ then **main** and **/ (root)**. The microphone only works over https, which Page
 | `audio.js`, `microphone.js`, `listener.js` | Playing chords, and getting sound from the microphone |
 | `detector.js`, `notes.bin` | Working out which keys are sounding |
 | `midi.js` | A connected piano |
+| `takes.js`, `tape.js` | Recording takes from a piano and from the microphone, and writing MIDI files |
+| `store.js`, `player.js` | Saving takes, and playing them |
 
-`theory.js`, `detector.js` and `draw.js` are ports of the Android app's code. Change both together.
+`theory.js`, `detector.js`, `draw.js`, `takes.js` and `tape.js` are ports of the Android app's code. Change both together.
 
 ## Credits
 

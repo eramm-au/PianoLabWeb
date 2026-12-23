@@ -280,22 +280,29 @@ export class ChordListener {
   #tracker = new ChordTracker();
   #detector;
   #onChord;
+  #onBlock;
   #shown = [];
   #waiting = [];
   #shownStrike = 0;
   #settledBefore = false;
 
-  /** @param onChord given the notes and a number that stays the same for a better look at the same chord */
-  constructor(detector, onChord) {
+  /**
+   * @param onChord given the notes and a number that stays the same for a better look at the same chord
+   * @param onBlock given every block, whether a chord starts in it, and whether one is sounding
+   */
+  constructor(detector, onChord, onBlock = () => {}) {
     this.#detector = detector;
     this.#onChord = onChord;
+    this.#onBlock = onBlock;
   }
 
   get level() { return this.#tracker.level; }
 
   /** @param block BLOCK samples at SAMPLE_RATE */
   feed(block) {
-    if (!this.#tracker.feed(block)) return;
+    const before = this.#tracker.strikes, look = this.#tracker.feed(block);
+    this.#onBlock(block, this.#tracker.strikes > before, this.#tracker.struckAt >= 0);
+    if (!look) return;
     const strike = this.#tracker.strikes, notes = this.#detector.detect(this.#tracker.audio());
     let show = notes.length > 0;
     if (strike === this.#shownStrike && this.#settledBefore) {

@@ -22,6 +22,7 @@
   <div class="history">
     <button id="key">Key</button>
     <div id="past"></div>
+    <button id="library">Takes</button>
   </div>
   <section class="name">
     <button id="symbol" aria-live="polite"><span></span></button>
@@ -36,13 +37,60 @@
   <canvas id="keyboard" role="img"></canvas>
   <section class="controls">
     <p id="status" role="status">Starting up…</p>
+    <div id="seeking" hidden><input id="seek" type="range" min="0" aria-label="Position"><span id="clock"></span></div>
+    <button id="keep" hidden>Keep</button>
+    <button id="back" hidden>Back</button>
     <button id="listen" aria-label="Start listening"><i></i>
       <svg class="mic" viewBox="0 0 24 24"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15z"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <svg class="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
     </button>
+    <button id="run" aria-label="Play" hidden>
+      <svg class="start" viewBox="0 0 24 24"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.9l11-6.8a1 1 0 0 0 0-1.8l-11-6.8A1 1 0 0 0 8 5.2z"/></svg>
+      <svg class="pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4.4" height="14" rx="1.4"/><rect x="13.6" y="5" width="4.4" height="14" rx="1.4"/></svg>
+    </button>
     <button id="connect">Connect piano</button>
+    <button id="more" hidden>More</button>
   </section>
 </main>
+
+<section id="takes" hidden>
+  <header>
+    <button id="leave">Back</button>
+    <button data-filter="kept">Kept</button>
+    <button data-filter="recent">Recent</button>
+  </header>
+  <div id="list"></div>
+  <p id="note"></p>
+</section>
+
+<dialog id="menu">
+  <h2></h2>
+  <div class="ways">
+    <button data-does="keep">Keep</button>
+    <button data-does="export">Export</button>
+    <button data-does="rename">Rename</button>
+    <button data-does="delete">Delete</button>
+  </div>
+  <footer><button data-does="cancel">Cancel</button></footer>
+</dialog>
+
+<dialog id="naming">
+  <h2>Name this take</h2>
+  <input id="name" type="text" maxlength="80" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" aria-label="Name">
+  <footer>
+    <button data-does="cancel">Cancel</button>
+    <button data-does="named" class="on">Done</button>
+  </footer>
+</dialog>
+
+<dialog id="deleting">
+  <h2>Delete this take?</h2>
+  <p>This can't be undone.</p>
+  <footer>
+    <button data-does="cancel">Cancel</button>
+    <button data-does="gone" class="on">Delete</button>
+  </footer>
+</dialog>
 
 <dialog id="keys">
   <h2>What key is this in?</h2>
