@@ -2,7 +2,7 @@
 import { nameChord, isChord, MusicKey, MODES } from './theory.js';
 import { drawStaff, Keyboard } from './draw.js';
 import { listen, playNotes } from './audio.js';
-import { Piano, canConnect } from './midi.js';
+import { Piano, canPlugIn, canUseBluetooth } from './midi.js';
 
 const HISTORY = 24;
 const PLAY_MS = 2500, ROLL_MS = 140, VELOCITY = 76, LONG_PRESS_MS = 450;
@@ -306,7 +306,6 @@ function endListening() {
 const piano = new Piano({
   connected() {
     endListening();
-    keep('connect', 'yes');
     message = null;
     active();
     refresh();
@@ -317,8 +316,7 @@ const piano = new Piano({
     pedal = false;
     stopPlaying();
     keyboard.setHeld([]);
-    message = null;
-    refresh();
+    say('The piano disconnected');
   },
   press(note) {
     if (playing) {
@@ -366,19 +364,36 @@ function showLive() {
   lasting = setTimeout(() => { if (isChord([...latest])) remember(false); }, LASTING_MS);
 }
 
-$('connect').onclick = async () => {
-  if (!canConnect) {
-    $('help').showModal();
-    return;
-  }
+$('connect').onclick = () => {
+  if (canPlugIn && canUseBluetooth) $('how').showModal();
+  else if (canPlugIn) byCable();
+  else if (canUseBluetooth) byBluetooth();
+  else $('help').showModal();
+};
+
+async function byCable() {
   try {
-    if (!await piano.start()) {
-      say("No piano found yet. Plug in a USB cable, or pair it in this device's Bluetooth settings");
-    }
+    if (await piano.plugIn()) keep('connect', 'yes');
+    else say("No piano found yet. Plug a USB cable into its USB TO HOST port, and it'll be picked up");
   } catch {
     say('Piano Lab needs permission to use your piano. Allow MIDI devices in the browser, then try again');
   }
-};
+}
+
+async function byBluetooth() {
+  let name = null;
+  try {
+    await piano.useBluetooth((chosen) => {
+      name = chosen;
+      say(`Connecting to ${name}…`);
+    });
+  } catch (e) {
+    if (name) say(`${name} didn't connect. Close any other app that's using it, then try again`);
+    else if (e.name === 'NotFoundError') {
+      say("No piano chosen. If yours wasn't listed, check that it's on and no other app is connected to it");
+    } else say('Bluetooth is off or blocked for this browser. Turn it on, then try again');
+  }
+}
 
 // Choosing a key
 
@@ -420,6 +435,8 @@ for (const dialog of document.querySelectorAll('dialog')) {
       showHistory();
     }
     if (does || e.target === dialog) dialog.close();
+    if (does === 'bluetooth') byBluetooth();
+    if (does === 'cable') byCable();
   };
 }
 
@@ -458,4 +475,4 @@ showHistory();
 const music = new FontFace('LabMusic', 'url(fonts/music.otf)');
 document.fonts.add(music);
 Promise.allSettled([music.load(), document.fonts.load('600 20px Lab'), document.fonts.load('20px Lab')]).then(() => showChord(false));
-if (canConnect && recall('connect')) piano.start().catch(() => {}); // allowed before, so pick the piano up again
+if (canPlugIn && recall('connect')) piano.plugIn().catch(() => {}); // allowed before, so pick the piano up again

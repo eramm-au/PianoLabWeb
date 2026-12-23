@@ -134,6 +134,8 @@ dialog b { font-weight: 600; }
 dialog a { color: var(--accent); }
 dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 14px; }
 dialog footer button:first-child:not(:last-child) { margin-right: auto; }
+.ways { display: grid; gap: 8px; }
+.ways button { min-height: 54px; }
 #tonics, #modes { display: grid; gap: 6px; }
 #tonics { grid-template-columns: repeat(6, 1fr); padding-bottom: 14px; }
 #modes { grid-template-columns: repeat(3, 1fr); }

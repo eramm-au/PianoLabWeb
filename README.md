@@ -9,8 +9,9 @@ Android app.
 - **Play:** plays the chord. Hold it down to roll the chord.
 - **Key:** choose the key and the staff shows its key signature, and each chord its job.
 - **Holding a chord:** tap its name to keep it on screen while playing on.
-- **Connecting a digital piano:** needs a browser with Web MIDI. Chrome on a computer or Android phone has it.
-  Safari doesn't, and nor does Chrome on an iPhone; there, a MIDI browser from the App Store adds it.
+- **Connecting a digital piano:** by Bluetooth or USB cable, in Chrome on a computer or Android phone. Safari
+  can't, and nor can Chrome on an iPhone; there, a MIDI browser from the App Store adds it. A cable is remembered, but
+  Bluetooth has to be picked again on each visit.
 
 Takes, voices, reverb and tuning are only in the Android app.
 
